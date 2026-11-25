@@ -1,0 +1,77 @@
+use std::{env, fs, process::{exit, Command}};
+
+const HOSTS: &str = "/etc/hosts";
+const BEGIN: &str = "# BEGIN adultblock";
+const END: &str = "# END adultblock";
+const LIST: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts";
+
+/// Remove our managed block (if any) from a hosts file.
+fn strip(hosts: &str) -> String {
+    let (mut out, mut skip) = (String::new(), false);
+    for l in hosts.lines() {
+        match l {
+            BEGIN => skip = true,
+            END => skip = false,
+            _ if !skip => { out.push_str(l); out.push('\n'); }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Turn an upstream hosts list into `0.0.0.0 domain` lines.
+fn entries(list: &str) -> String {
+    list.lines()
+        .filter_map(|l| l.strip_prefix("0.0.0.0 "))
+        .map(|d| d.split('#').next().unwrap().trim())
+        .filter(|d| !d.is_empty() && *d != "0.0.0.0")
+        .map(|d| format!("0.0.0.0 {d}\n"))
+        .collect()
+}
+
+fn run(cmd: &str, args: &[&str]) -> Vec<u8> {
+    let o = Command::new(cmd).args(args).output().unwrap_or_else(|e| die(&format!("{cmd}: {e}")));
+    if !o.status.success() { die(&format!("{cmd} failed")); }
+    o.stdout
+}
+
+fn die(m: &str) -> ! { eprintln!("error: {m}"); exit(1) }
+
+fn write(s: &str) {
+    fs::write(HOSTS, s).unwrap_or_else(|e| die(&format!("{HOSTS}: {e} (run with sudo)")));
+    // best-effort DNS cache flush (macOS)
+    let _ = Command::new("dscacheutil").arg("-flushcache").status();
+}
+
+fn main() {
+    let cur = fs::read_to_string(HOSTS).unwrap_or_else(|e| die(&format!("{HOSTS}: {e}")));
+    match env::args().nth(1).as_deref() {
+        Some("apply") => {
+            let list = String::from_utf8_lossy(&run("curl", &["-fsSL", LIST])).into_owned();
+            let e = entries(&list);
+            if e.is_empty() { die("downloaded list was empty"); }
+            write(&format!("{}{BEGIN}\n{e}{END}\n", strip(&cur)));
+            println!("blocked {} domains", e.lines().count());
+        }
+        Some("remove") => { write(&strip(&cur)); println!("removed"); }
+        Some("status") => {
+            let n = cur.lines().skip_while(|l| *l != BEGIN).skip(1).take_while(|l| *l != END).count();
+            println!("{n} domains blocked");
+        }
+        _ => die("usage: adultblock <apply|remove|status>  (apply/remove need sudo)"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roundtrip() {
+        let base = "127.0.0.1 localhost\n";
+        let e = entries("# c\n0.0.0.0 0.0.0.0\n0.0.0.0 bad.com # x\n127.0.0.1 localhost\n");
+        assert_eq!(e, "0.0.0.0 bad.com\n");
+        let with = format!("{base}{BEGIN}\n{e}{END}\n");
+        assert_eq!(strip(&with), base);
+        assert_eq!(strip(base), base);
+    }
+}
