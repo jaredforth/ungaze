@@ -1,4 +1,4 @@
-use std::{env, fs, process::{exit, Command}};
+use std::{env, fs, io::Write, process::{exit, Command}};
 
 const HOSTS: &str = "/etc/hosts";
 const BEGIN: &str = "# BEGIN ungaze";
@@ -39,7 +39,7 @@ fn die(m: &str) -> ! { eprintln!("error: {m}"); exit(1) }
 
 fn write(s: &str) {
     let e = |e: std::io::Error| die(&format!("{HOSTS}: {e} (run with sudo)"));
-    // keep a one-time backup of the original, never overwritten
+    // only `remove` rewrites the file; keep a one-time backup of the original, never overwritten
     let bak = format!("{HOSTS}.ungaze.bak");
     if !std::path::Path::new(&bak).exists() { fs::copy(HOSTS, &bak).map_err(e).ok(); }
     // write a temp file and rename over it, so a failure never leaves a half-written hosts file
@@ -58,7 +58,13 @@ fn main() {
             let list = String::from_utf8_lossy(&run("curl", &["-fsSL", LIST])).into_owned();
             let e = entries(&list);
             if e.is_empty() { die("downloaded list was empty"); }
-            write(&format!("{}{BEGIN}\n{e}{END}\n", strip(&cur)));
+            if cur.lines().any(|l| l == BEGIN) { die("already applied; run `ungaze remove` first to refresh"); }
+            // append only: existing content is never rewritten
+            let mut f = fs::OpenOptions::new().append(true).open(HOSTS)
+                .unwrap_or_else(|x| die(&format!("{HOSTS}: {x} (run with sudo)")));
+            let nl = if cur.ends_with('\n') || cur.is_empty() { "" } else { "\n" };
+            f.write_all(format!("{nl}{BEGIN}\n{e}{END}\n").as_bytes()).unwrap_or_else(|x| die(&x.to_string()));
+            let _ = Command::new("dscacheutil").arg("-flushcache").status();
             println!("blocked {} domains", e.lines().count());
         }
         Some("remove") => { write(&strip(&cur)); println!("removed"); }

@@ -15,12 +15,12 @@ cargo install --git ssh://git@github.com/jaredforth/ungaze
 ## Use
 
 ```sh
-sudo ungaze apply    # download the list and block it (re-run to refresh)
+sudo ungaze apply    # download the list and append it to /etc/hosts
 sudo ungaze remove   # remove the block
 ungaze status        # how many domains are blocked
 ```
 
-Needs `curl` and write access to `/etc/hosts` (hence `sudo`). Your existing entries are never touched: ungaze only manages its own marked block, writes atomically, and keeps a one-time backup at `/etc/hosts.ungaze.bak`. Flushes the DNS cache on macOS.
+Needs `curl` and write access to `/etc/hosts` (hence `sudo`). `apply` only appends a marked block and never rewrites your existing entries. `remove` strips that block (atomic write, one-time backup at `/etc/hosts.ungaze.bak`). To refresh the list, `remove` then `apply`. Flushes the DNS cache on macOS.
 
 ## Limits
 
