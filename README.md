@@ -4,7 +4,7 @@
 
 A tiny Rust CLI that blocks adult websites on your machine. No dependencies, no daemon, no account.
 
-It downloads the [StevenBlack porn-only hosts list](https://github.com/StevenBlack/hosts) and writes it into `/etc/hosts` inside a marked block, pointing every listed domain at `0.0.0.0`. Everything outside the block is left alone.
+It downloads several public adult-site blocklists ([StevenBlack](https://github.com/StevenBlack/hosts), [Sinfonietta](https://github.com/Sinfonietta/hostfiles), [OISD NSFW](https://oisd.nl)), merges and de-duplicates them (~550k domains), and writes them into the hosts file inside a marked block, pointing every domain at `0.0.0.0`. Everything outside the block is left alone.
 
 ## Install
 
@@ -20,7 +20,7 @@ sudo ungaze remove   # remove the block
 ungaze status        # how many domains are blocked
 ```
 
-Needs `curl` and write access to `/etc/hosts` (hence `sudo`). `apply` only appends a marked block and never rewrites your existing entries. `remove` strips that block (atomic write, one-time backup at `/etc/hosts.ungaze.bak`). To refresh the list, `remove` then `apply`. Flushes the DNS cache on macOS.
+Works on macOS, Linux and Windows (hosts file: `/etc/hosts` or `C:\Windows\System32\drivers\etc\hosts`). Needs `curl` (built into Windows 10+) and root / an administrator shell (`sudo ungaze ...` on macOS and Linux). `apply` only appends a marked block and never rewrites your existing entries. `remove` strips that block (atomic write, one-time backup at `<hosts>.ungaze.bak`). To refresh the list, `remove` then `apply`. Flushes the OS DNS cache (best effort).
 
 ## Limits
 

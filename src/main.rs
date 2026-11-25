@@ -1,9 +1,19 @@
 use std::{env, fs, io::Write, process::{exit, Command}};
 
+#[cfg(windows)]
+const HOSTS: &str = r"C:\Windows\System32\drivers\etc\hosts";
+#[cfg(not(windows))]
 const HOSTS: &str = "/etc/hosts";
 const BEGIN: &str = "# BEGIN ungaze";
 const END: &str = "# END ungaze";
-const LIST: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts";
+// Hosts-format or one-domain-per-line lists, merged and de-duplicated.
+// ponytail: add more URLs here; blocklistproject.github.io/Lists/porn.txt alone adds ~600k more
+// domains, but a ~1M-line hosts file slows DNS on Windows.
+const LISTS: &[&str] = &[
+    "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts",
+    "https://raw.githubusercontent.com/Sinfonietta/hostfiles/master/pornography-hosts",
+    "https://nsfw.oisd.nl/domainswild2",
+];
 
 /// Remove our managed block (if any) from a hosts file.
 fn strip(hosts: &str) -> String {
@@ -19,26 +29,29 @@ fn strip(hosts: &str) -> String {
     out
 }
 
-/// Turn an upstream hosts list into `0.0.0.0 domain` lines.
-fn entries(list: &str) -> String {
-    list.lines()
-        .filter_map(|l| l.strip_prefix("0.0.0.0 "))
-        .map(|d| d.split('#').next().unwrap().trim())
-        .filter(|d| !d.is_empty() && *d != "0.0.0.0")
-        .map(|d| format!("0.0.0.0 {d}\n"))
-        .collect()
+/// Turn upstream lists (hosts format or bare domains) into sorted, unique `0.0.0.0 domain` lines.
+fn entries(lists: &[String]) -> String {
+    lists.iter().flat_map(|l| l.lines())
+        .filter_map(|l| l.split('#').next()?.split_whitespace().last())
+        .filter(|d| d.contains('.') && !d.contains('*') && d.parse::<std::net::Ipv4Addr>().is_err())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter().map(|d| format!("0.0.0.0 {d}\n")).collect()
 }
 
-fn run(cmd: &str, args: &[&str]) -> Vec<u8> {
-    let o = Command::new(cmd).args(args).output().unwrap_or_else(|e| die(&format!("{cmd}: {e}")));
-    if !o.status.success() { die(&format!("{cmd} failed")); }
-    o.stdout
+/// Best-effort DNS cache flush for the current OS.
+fn flush_dns() {
+    let (cmd, args): (&str, &[&str]) = match env::consts::OS {
+        "macos" => ("dscacheutil", &["-flushcache"]),
+        "windows" => ("ipconfig", &["/flushdns"]),
+        _ => ("resolvectl", &["flush-caches"]), // systemd-resolved; other distros: restart nscd/dnsmasq
+    };
+    let _ = Command::new(cmd).args(args).output();
 }
 
 fn die(m: &str) -> ! { eprintln!("error: {m}"); exit(1) }
 
 fn write(s: &str) {
-    let e = |e: std::io::Error| die(&format!("{HOSTS}: {e} (run with sudo)"));
+    let e = |e: std::io::Error| die(&format!("{HOSTS}: {e} (run as root/administrator)"));
     // only `remove` rewrites the file; keep a one-time backup of the original, never overwritten
     let bak = format!("{HOSTS}.ungaze.bak");
     if !std::path::Path::new(&bak).exists() { fs::copy(HOSTS, &bak).map_err(e).ok(); }
@@ -47,24 +60,28 @@ fn write(s: &str) {
     fs::write(&tmp, s).unwrap_or_else(|x| e(x));
     fs::set_permissions(&tmp, fs::metadata(HOSTS).unwrap().permissions()).unwrap_or_else(|x| e(x));
     fs::rename(&tmp, HOSTS).unwrap_or_else(|x| e(x));
-    // best-effort DNS cache flush (macOS)
-    let _ = Command::new("dscacheutil").arg("-flushcache").status();
+    flush_dns();
 }
 
 fn main() {
     let cur = fs::read_to_string(HOSTS).unwrap_or_else(|e| die(&format!("{HOSTS}: {e}")));
     match env::args().nth(1).as_deref() {
         Some("apply") => {
-            let list = String::from_utf8_lossy(&run("curl", &["-fsSL", LIST])).into_owned();
-            let e = entries(&list);
+            let lists: Vec<String> = LISTS.iter().filter_map(|u| {
+                match Command::new("curl").args(["-fsSL", "-m", "120", u]).output() {
+                    Ok(o) if o.status.success() => Some(String::from_utf8_lossy(&o.stdout).into_owned()),
+                    _ => { eprintln!("warning: could not fetch {u}"); None }
+                }
+            }).collect();
+            let e = entries(&lists);
             if e.is_empty() { die("downloaded list was empty"); }
             if cur.lines().any(|l| l == BEGIN) { die("already applied; run `ungaze remove` first to refresh"); }
             // append only: existing content is never rewritten
             let mut f = fs::OpenOptions::new().append(true).open(HOSTS)
-                .unwrap_or_else(|x| die(&format!("{HOSTS}: {x} (run with sudo)")));
+                .unwrap_or_else(|x| die(&format!("{HOSTS}: {x} (run as root/administrator)")));
             let nl = if cur.ends_with('\n') || cur.is_empty() { "" } else { "\n" };
             f.write_all(format!("{nl}{BEGIN}\n{e}{END}\n").as_bytes()).unwrap_or_else(|x| die(&x.to_string()));
-            let _ = Command::new("dscacheutil").arg("-flushcache").status();
+            flush_dns();
             println!("blocked {} domains", e.lines().count());
         }
         Some("remove") => { write(&strip(&cur)); println!("removed"); }
@@ -72,7 +89,7 @@ fn main() {
             let n = cur.lines().skip_while(|l| *l != BEGIN).skip(1).take_while(|l| *l != END).count();
             println!("{n} domains blocked");
         }
-        _ => die("usage: ungaze <apply|remove|status>  (apply/remove need sudo)"),
+        _ => die("usage: ungaze <apply|remove|status>  (apply/remove need sudo / an administrator shell)"),
     }
 }
 
@@ -82,8 +99,17 @@ mod tests {
     #[test]
     fn roundtrip() {
         let base = "127.0.0.1 localhost\n";
-        let e = entries("# c\n0.0.0.0 0.0.0.0\n0.0.0.0 bad.com # x\n127.0.0.1 localhost\n");
-        assert_eq!(e, "0.0.0.0 bad.com\n");
+        let e = entries(&["# c
+0.0.0.0 0.0.0.0
+0.0.0.0 bad.com # x
+127.0.0.1 localhost
+".into(), "bad.com
+also.net
+*.wild.org
+".into()]);
+        assert_eq!(e, "0.0.0.0 also.net
+0.0.0.0 bad.com
+");
         let with = format!("{base}{BEGIN}\n{e}{END}\n");
         assert_eq!(strip(&with), base);
         assert_eq!(strip(base), base);
