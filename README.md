@@ -31,3 +31,7 @@ Needs `curl` and write access to `/etc/hosts` (hence `sudo`). `apply` only appen
 ## Name
 
 After the "male gaze" (Laura Mulvey) and objectification theory: a way to stop being the one who looks.
+
+## License
+
+MIT
