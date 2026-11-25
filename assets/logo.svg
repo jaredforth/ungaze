@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="ungaze logo">
-  <g fill="none" stroke="#8b5cf6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M10 64C28 34 48 22 64 22s36 12 54 42c-18 30-38 42-54 42S28 94 10 64Z"/>
-    <circle cx="64" cy="64" r="16"/>
-    <path d="M28 108 100 20"/>
+  <rect width="128" height="128" rx="30" fill="#1c1c1c"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 64C32 40 48 30 64 30s32 10 48 34c-16 24-32 34-48 34S32 88 16 64Z" stroke="#e6e6e6" stroke-width="6"/>
+    <circle cx="64" cy="64" r="19" fill="#8c8c8c" stroke="none"/>
+    <circle cx="64" cy="64" r="8" fill="#1c1c1c" stroke="none"/>
+    <path d="M30 100 98 28" stroke="#1c1c1c" stroke-width="16"/>
+    <path d="M30 100 98 28" stroke="#e6e6e6" stroke-width="6"/>
   </g>
 </svg>
