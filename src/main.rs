@@ -38,7 +38,15 @@ fn run(cmd: &str, args: &[&str]) -> Vec<u8> {
 fn die(m: &str) -> ! { eprintln!("error: {m}"); exit(1) }
 
 fn write(s: &str) {
-    fs::write(HOSTS, s).unwrap_or_else(|e| die(&format!("{HOSTS}: {e} (run with sudo)")));
+    let e = |e: std::io::Error| die(&format!("{HOSTS}: {e} (run with sudo)"));
+    // keep a one-time backup of the original, never overwritten
+    let bak = format!("{HOSTS}.ungaze.bak");
+    if !std::path::Path::new(&bak).exists() { fs::copy(HOSTS, &bak).map_err(e).ok(); }
+    // write a temp file and rename over it, so a failure never leaves a half-written hosts file
+    let tmp = format!("{HOSTS}.ungaze.tmp");
+    fs::write(&tmp, s).unwrap_or_else(|x| e(x));
+    fs::set_permissions(&tmp, fs::metadata(HOSTS).unwrap().permissions()).unwrap_or_else(|x| e(x));
+    fs::rename(&tmp, HOSTS).unwrap_or_else(|x| e(x));
     // best-effort DNS cache flush (macOS)
     let _ = Command::new("dscacheutil").arg("-flushcache").status();
 }

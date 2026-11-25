@@ -20,7 +20,7 @@ sudo ungaze remove   # remove the block
 ungaze status        # how many domains are blocked
 ```
 
-Needs `curl` and write access to `/etc/hosts` (hence `sudo`). Flushes the DNS cache on macOS.
+Needs `curl` and write access to `/etc/hosts` (hence `sudo`). Your existing entries are never touched: ungaze only manages its own marked block, writes atomically, and keeps a one-time backup at `/etc/hosts.ungaze.bak`. Flushes the DNS cache on macOS.
 
 ## Limits
 
