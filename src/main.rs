@@ -1,8 +1,8 @@
 use std::{env, fs, process::{exit, Command}};
 
 const HOSTS: &str = "/etc/hosts";
-const BEGIN: &str = "# BEGIN eyelid";
-const END: &str = "# END eyelid";
+const BEGIN: &str = "# BEGIN ungaze";
+const END: &str = "# END ungaze";
 const LIST: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts";
 
 /// Remove our managed block (if any) from a hosts file.
@@ -58,7 +58,7 @@ fn main() {
             let n = cur.lines().skip_while(|l| *l != BEGIN).skip(1).take_while(|l| *l != END).count();
             println!("{n} domains blocked");
         }
-        _ => die("usage: eyelid <apply|remove|status>  (apply/remove need sudo)"),
+        _ => die("usage: ungaze <apply|remove|status>  (apply/remove need sudo)"),
     }
 }
 
